@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>후진 예인 시뮬레이터 — 파고가 높은 해역 / 협수로 예인 기법</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&family=Inter:wght@400;500;600;700;800&display=swap');
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{min-height:100vh;background:linear-gradient(170deg,#020a14 0%,#081828 45%,#0c2240 100%);font-family:'Inter',sans-serif;color:#b8d0e0;overflow-x:hidden}
+  .header{text-align:center;padding:20px 16px 10px}
+  .header h1{font-size:22px;font-weight:800;background:linear-gradient(90deg,#ff6040,#ffa040);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+  .header p{font-size:11px;color:#4a7a9a;margin-top:4px;letter-spacing:1px;text-transform:uppercase}
+  .scenario-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:780px;margin:10px auto 14px;padding:0 12px}
+  .scenario-btn{background:rgba(15,35,55,0.7);border:1px solid #152535;border-radius:8px;padding:10px 6px;color:#4a7a90;font-size:11px;font-weight:500;cursor:pointer;transition:all .25s;text-align:center;line-height:1.35;font-family:'Inter',sans-serif}
+  .scenario-btn:hover{border-color:#5a4a2a;color:#d0a060}
+  .scenario-btn.active{background:linear-gradient(135deg,#3a2a10,#5a3a15);border-color:#e0a040;color:#ffc860;font-weight:700;box-shadow:0 0 14px rgba(224,160,64,0.15)}
+  .scenario-btn .num{font-size:16px;font-weight:800;display:block;margin-bottom:3px;font-family:'JetBrains Mono',monospace}
+  .sim-container{max-width:780px;margin:0 auto;background:rgba(6,16,28,0.85);border-radius:14px;border:1px solid #152a40;overflow:hidden;box-shadow:0 8px 40px rgba(0,0,0,0.5)}
+  .info-bar{padding:12px 18px;background:linear-gradient(90deg,rgba(50,30,10,0.35),rgba(60,40,15,0.25));border-bottom:1px solid #152a40;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+  .info-bar .title{font-size:14px;font-weight:700;color:#e0a040}
+  .info-bar .desc{font-size:11px;color:#7a6a5a;margin-top:3px}
+  .tip-badge{background:rgba(230,80,60,0.12);border:1px solid rgba(230,80,60,0.3);border-radius:6px;padding:5px 12px;font-size:11px;color:#e08060;font-weight:600;max-width:340px}
+  .canvas-wrap{position:relative;background:#040e18}
+  #simCanvas{width:100%;display:block}
+  .speed-hud{position:absolute;top:12px;left:12px;background:rgba(6,14,24,0.92);border-radius:10px;border:1px solid #3a2a15;padding:10px 16px;min-width:95px;backdrop-filter:blur(8px)}
+  .speed-hud .label{font-size:9px;color:#7a6a4a;letter-spacing:2px;text-transform:uppercase}
+  .speed-hud .value{font-size:32px;font-weight:800;font-family:'JetBrains Mono',monospace;line-height:1;transition:color .3s}
+  .speed-hud .unit{font-size:11px;color:#7a6a4a}
+  .controls-panel{padding:14px 18px;border-top:1px solid #152a40;background:rgba(6,12,22,0.92)}
+  .playback-row{display:flex;align-items:center;gap:10px}
+  .btn-play,.btn-reset{border:none;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;font-family:'Inter',sans-serif}
+  .btn-play{width:44px;height:44px;font-size:18px;color:#fff;background:linear-gradient(135deg,#e0a040,#c08020);box-shadow:0 0 18px rgba(224,160,64,0.25)}
+  .btn-play.playing{background:linear-gradient(135deg,#e05050,#c03030);box-shadow:0 0 18px rgba(224,80,80,0.25)}
+  .btn-reset{width:38px;height:38px;font-size:16px;color:#9a8a60;background:rgba(40,30,15,0.8);border:1px solid #4a3a20}
+  .btn-reset:hover{color:#d0b060;border-color:#6a5a30}
+  .progress-track{flex:1;height:8px;background:#0a1520;border-radius:4px;cursor:pointer;position:relative}
+  .progress-fill{height:100%;background:linear-gradient(90deg,#e0a040,#ff6030);border-radius:4px;transition:width .05s linear}
+  .phase-tick{position:absolute;top:-4px;width:2px;height:16px;background:#2a2a1a;border-radius:1px;transition:background .3s}
+  .phase-tick.passed{background:#e0a040}
+  .time-label{font-size:11px;color:#7a6a4a;font-family:'JetBrains Mono',monospace;min-width:72px;text-align:right}
+  .footer{text-align:center;padding:14px;font-size:10px;color:#1a3040}
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>후진 예인 시뮬레이터</h1>
+  <p>파고가 높은 해역 및 협수로에서  후진 예인 기법 &bull; 일본식 기법</p>
+<p style="color: #FFD700; text-align: center; font-size: 11px;">각 단계에서 시뮬레이터 하단의 플레이 보턴을 눌러서 상태 확인.</p>
+</div>
+<div class="scenario-grid" id="scenarioGrid"></div>
+<div class="sim-container">
+  <div class="info-bar">
+    <div>
+      <div class="title" id="scenarioTitle"></div>
+      <div class="desc" id="scenarioDesc"></div>
+    </div>
+    <div class="tip-badge" id="tipBadge" style="display:none;"></div>
+  </div>
+  <div class="canvas-wrap">
+    <canvas id="simCanvas" width="780" height="480"></canvas>
+    <div class="speed-hud">
+      <div class="label">속력</div>
+      <div class="value" id="speedVal">0.0</div>
+      <div class="unit">노트</div>
+    </div>
+  </div>
+  <div class="controls-panel">
+    <div class="playback-row">
+      <button class="btn-play" id="btnPlay" onclick="togglePlay()">&#9654;</button>
+      <button class="btn-reset" onclick="resetSim()">&#8634;</button>
+      <div class="progress-track" id="progressTrack" onclick="seekProgress(event)">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <span class="time-label" id="timeLabel">0.0s / 12s</span>
+    </div>
+  </div>
+</div>
+<div class="footer"><p style="color: #FFD700; text-align: center; font-size: 11px;">&copy; 2026 G.Y.Lee . All rights reserved.후진 예인 기법 안내 &middot; 3단계 &middot; 일본식 예인법 </p> </div>
+
+<script>
+const scenarios=[
+  { id:1, title:"1단계: 준비 및 로프 연결",
+    shortTitle:"🔗 준비",
+    description:"예인선 선수측을 부선의 선수측에 접근. 부선의 양쪽 볼라드에 예인선 좌,우현의 예인 로프를 연결합니다.",
+    warning:null,
+    tip:"먼저 브리들 체인/델타 플레이트/토윙샤클을 부선측에 안전하게 회수하세요. 타그라인(예인로프)를 양쪽에 연결합니다.",
+    phases:[
+      {label:"접근",P:"AH 30",S:"AH 30",RPM:400,speed:2,
+        tugX:0.72,tugY:0.50,tugAngle:180,
+        bargeX:0.30,bargeY:0.50,ropeLen:0,ropeVis:false},
+      {label:"근접",P:"AH 10",S:"AH 10",RPM:400,speed:0.5,
+        tugX:0.58,tugY:0.50,tugAngle:180,
+        bargeX:0.30,bargeY:0.50,ropeLen:0,ropeVis:false},
+      {label:"연결 완료",P:"AH 5",S:"AH 5",RPM:400,speed:0,
+        tugX:0.50,tugY:0.50,tugAngle:180,
+        bargeX:0.30,bargeY:0.50,ropeLen:20,ropeVis:true}]},
+  { id:2, title:"2단계: 후진 예인 진행",
+    shortTitle:"⚓ 후진 예인",
+    description:"양쪽 기관 후진 60. 로프 30~50m 풀어냄. 예인 속력 ≤5 노트.",
+    warning:"⚠ 속력 ≤5노트 유지! 급정지 시 부선 선수가 예인선과 충돌할 수 있습니다!",
+    tip:"방향 변경: 좌현/우현 기관 RPM 차이를 조정하세요.",
+    phases:[
+      {label:"예인 시작",P:"AS 40",S:"AS 40",RPM:500,speed:2,
+        tugX:0.52,tugY:0.50,tugAngle:180,
+        bargeX:0.30,bargeY:0.50,ropeLen:40,ropeVis:true},
+      {label:"순항",P:"AS 60",S:"AS 60",RPM:600,speed:4,
+        tugX:0.62,tugY:0.50,tugAngle:180,
+        bargeX:0.38,bargeY:0.50,ropeLen:55,ropeVis:true},
+      {label:"전속 예인",P:"AS 60",S:"AS 60",RPM:600,speed:5,
+        tugX:0.72,tugY:0.50,tugAngle:180,
+        bargeX:0.48,bargeY:0.50,ropeLen:55,ropeVis:true}]},
+  { id:3, title:"3단계: 감속 및 정지",
+    shortTitle:"🛑 감속 및 정지",
+    description:"RPM을 점진적으로 줄임. ≤1노트 시 로프 해제 후 정상 병렬 예인으로 전환.",
+    warning:"⚠ 급정지 금지! 부선의 전진 관성으로 선수 간 충돌이 발생합니다!",
+    tip:"RPM을 점진적으로 줄이세요. ~1노트에서 계류 로프 해제, 정상 병렬 예인을 준비합니다.",
+    phases:[
+      {label:"감속",P:"AS 40",S:"AS 40",RPM:500,speed:3,
+        tugX:0.72,tugY:0.50,tugAngle:180,
+        bargeX:0.48,bargeY:0.50,ropeLen:50,ropeVis:true},
+      {label:"미속",P:"AS 20",S:"AS 20",RPM:400,speed:1,
+        tugX:0.70,tugY:0.50,tugAngle:180,
+        bargeX:0.48,bargeY:0.50,ropeLen:40,ropeVis:true},
+      {label:"정지 및 해제",P:"AH 5",S:"AH 5",RPM:400,speed:0,
+        tugX:0.68,tugY:0.50,tugAngle:180,
+        bargeX:0.48,bargeY:0.50,ropeLen:20,ropeVis:true}]}
+];
+
+let selected=0,playing=false,progress=0,animId=null,startTime=null;
+const DURATION=12000;
+const canvas=document.getElementById('simCanvas');
+const ctx=canvas.getContext('2d');
+let wakeTrail=[];
+const MAX_TRAIL=250;
+
+function lerp(a,b,t){return a+(b-a)*t;}
+function lerpAngle(a,b,t){let d=b-a;while(d>180)d-=360;while(d<-180)d+=360;return a+d*t;}
+
+function getInterpolated(){
+  const ph=scenarios[selected].phases,segLen=1/ph.length;
+  const segIdx=Math.min(Math.floor(progress/segLen),ph.length-1);
+  const segProg=Math.max(0,Math.min(1,(progress-segIdx*segLen)/segLen));
+  if(segIdx>=ph.length-1){const p=ph[ph.length-1];return{...p,phaseIdx:ph.length-1};}
+  const f=ph[segIdx],t=ph[segIdx+1];
+  return{
+    tugX:lerp(f.tugX,t.tugX,segProg),tugY:lerp(f.tugY,t.tugY,segProg),
+    tugAngle:lerpAngle(f.tugAngle,t.tugAngle,segProg),
+    bargeX:lerp(f.bargeX,t.bargeX,segProg),bargeY:lerp(f.bargeY,t.bargeY,segProg),
+    speed:lerp(f.speed,t.speed,segProg),
+    RPM:segProg<0.5?f.RPM:t.RPM,
+    P:segProg<0.5?f.P:t.P,S:segProg<0.5?f.S:t.S,
+    ropeLen:lerp(f.ropeLen,t.ropeLen,segProg),
+    ropeVis:segProg<0.5?f.ropeVis:t.ropeVis,
+    label:f.label,phaseIdx:segIdx
+  };
+}
+
+/* ===== WATER ===== */
+function drawWater(w,h){
+  const g=ctx.createLinearGradient(0,0,0,h);
+  g.addColorStop(0,'#04101c');g.addColorStop(0.5,'#081e30');g.addColorStop(1,'#0a2440');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  const t=Date.now()*0.0008;
+  for(let i=0;i<24;i++){
+    const y=12+i*(h/24),amp=3+Math.sin(t+i*0.5)*2;
+    ctx.strokeStyle=`rgba(40,100,150,${0.06+Math.sin(t+i*0.3)*0.03})`;
+    ctx.lineWidth=1+Math.sin(t*1.5+i)*0.5;
+    ctx.beginPath();ctx.moveTo(0,y);
+    for(let x=0;x<w;x+=3)ctx.lineTo(x,y+Math.sin(x*0.015+i*0.8+t*2)*amp);
+    ctx.stroke();
+  }
+}
+
+/* ===== DIRECTION ARROW ===== */
+function drawDirectionArrow(w,h,speed){
+  if(speed<0.3)return;
+  ctx.save();ctx.globalAlpha=0.5+Math.sin(Date.now()*0.003)*0.15;
+  // Large arrow at top
+  const ax=w/2,ay=38,aLen=80;
+  ctx.strokeStyle='#e06040';ctx.lineWidth=3;
+  ctx.beginPath();ctx.moveTo(ax-aLen/2,ay);ctx.lineTo(ax+aLen/2,ay);ctx.stroke();
+  ctx.fillStyle='#e06040';
+  ctx.beginPath();ctx.moveTo(ax+aLen/2,ay-8);ctx.lineTo(ax+aLen/2+15,ay);ctx.lineTo(ax+aLen/2,ay+8);ctx.fill();
+  ctx.font='bold 12px Inter,sans-serif';ctx.textAlign='center';ctx.fillStyle='#e06040';
+  ctx.fillText('이동 방향 →',ax,ay-14);
+  ctx.font='10px JetBrains Mono,monospace';ctx.fillStyle='#c05040';
+  ctx.fillText('안전을 위해 최대 5노트',ax,ay+22);
+  ctx.restore();
+}
+
+/* ===== BARGE ===== */
+function drawBarge(cx,cy){
+  const L=220,B=50,hL=L/2,hB=B/2;
+  const t=Date.now()*0.001;
+  const pitchY=Math.sin(t*1.2)*3;
+  const rollA=Math.sin(t*0.8)*0.012;
+
+  ctx.save();ctx.translate(cx,cy+pitchY);ctx.rotate(rollA);
+
+  // Hull
+  ctx.beginPath();ctx.moveTo(-hL,-hB);ctx.lineTo(hL,-hB);ctx.lineTo(hL,hB);ctx.lineTo(-hL,hB);ctx.closePath();
+  ctx.fillStyle='rgba(120,125,130,0.6)';ctx.fill();
+  ctx.strokeStyle='#8a90a0';ctx.lineWidth=1.8;ctx.stroke();
+
+  // Cargo holds
+  const hs=-hL+30,he=hL-24;
+  const hw=(he-hs-18)/4,hh=B-24,hg=6;
+  ctx.strokeStyle='rgba(70,75,80,0.6)';ctx.lineWidth=1;
+  for(let i=0;i<4;i++){
+    const hx=hs+i*(hw+hg),hy=-hh/2;
+    ctx.strokeRect(hx,hy,hw,hh);
+    for(let r=1;r<3;r++){ctx.beginPath();ctx.moveTo(hx,hy+r*hh/3);ctx.lineTo(hx+hw,hy+r*hh/3);ctx.stroke();}
+    ctx.beginPath();ctx.moveTo(hx+hw/2,hy);ctx.lineTo(hx+hw/2,hy+hh);ctx.stroke();
+  }
+
+  // Stern equipment
+  ctx.strokeStyle='rgba(80,85,90,0.5)';
+  ctx.strokeRect(-hL+3,-hB+5,14,B-10);
+
+  // Bollards (used for mooring rope connection)
+  ctx.fillStyle='rgba(200,160,60,0.7)';
+  for(let i=0;i<4;i++){const bx=-hL+24+i*48;
+    ctx.beginPath();ctx.arc(bx,-hB+3,2.5,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.arc(bx,hB-3,2.5,0,Math.PI*2);ctx.fill();}
+
+  // Bow bollards (highlighted - rope connection points)
+  ctx.fillStyle='rgba(255,120,60,0.8)';
+  ctx.beginPath();ctx.arc(hL-10,-hB+3,3,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(hL-10,hB-3,3,0,Math.PI*2);ctx.fill();
+
+  // Center line
+  ctx.setLineDash([6,4]);ctx.strokeStyle='rgba(60,65,70,0.3)';ctx.lineWidth=0.8;
+  ctx.beginPath();ctx.moveTo(-hL+5,0);ctx.lineTo(hL-5,0);ctx.stroke();ctx.setLineDash([]);
+
+  ctx.restore();
+
+  // Labels
+  ctx.save();ctx.font='bold 11px JetBrains Mono,monospace';ctx.textAlign='center';
+  ctx.fillStyle='#50c8ff';ctx.fillText('선수',cx+hL+22,cy-hB-6);
+  ctx.fillStyle='#e88050';ctx.fillText('선미',cx-hL-16,cy-hB-6);
+  ctx.restore();
+
+  // Anchor
+  const acx=cx+hL,acy=cy;
+  ctx.strokeStyle='#7a8090';ctx.lineWidth=1.5;ctx.setLineDash([3,3]);
+  ctx.beginPath();ctx.moveTo(acx,acy);ctx.lineTo(acx+28,acy-14);ctx.stroke();ctx.setLineDash([]);
+  ctx.save();ctx.translate(acx+31,acy-16);
+  ctx.strokeStyle='#90a0b0';ctx.fillStyle='#90a0b0';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(0,-6);ctx.lineTo(0,5);ctx.stroke();
+  ctx.beginPath();ctx.arc(0,-7,2.5,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-4,-4);ctx.lineTo(4,-4);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-5,5);ctx.quadraticCurveTo(0,2,5,5);ctx.stroke();
+  ctx.restore();
+}
+
+/* ===== TUGBOAT ===== */
+function drawTugboat(px,py,angle){
+  const t=Date.now()*0.001;
+  const pitchY=Math.sin(t*1.5+0.5)*4;
+  const rollA=Math.sin(t*1.0)*0.02;
+  ctx.save();ctx.translate(px,py+pitchY);ctx.rotate(angle*Math.PI/180+rollA);
+  const L=64,B=22,hL=L/2,hB=B/2;
+
+  ctx.beginPath();
+  ctx.moveTo(-hL,-hB);ctx.lineTo(hL-14,-hB);
+  ctx.quadraticCurveTo(hL+4,-hB,hL+4,0);
+  ctx.quadraticCurveTo(hL+4,hB,hL-14,hB);
+  ctx.lineTo(-hL,hB);ctx.closePath();
+  ctx.fillStyle='rgba(230,160,80,0.75)';ctx.fill();
+  ctx.strokeStyle='#c08040';ctx.lineWidth=1.5;ctx.stroke();
+
+  // Deck line
+  ctx.beginPath();ctx.moveTo(-hL+3,-hB+3);ctx.lineTo(hL-16,-hB+3);
+  ctx.quadraticCurveTo(hL,-hB+3,hL,0);ctx.quadraticCurveTo(hL,hB-3,hL-16,hB-3);
+  ctx.lineTo(-hL+3,hB-3);ctx.closePath();
+  ctx.strokeStyle='rgba(200,140,60,0.4)';ctx.lineWidth=0.8;ctx.stroke();
+
+  // Wheelhouse
+  ctx.fillStyle='rgba(200,130,50,0.6)';ctx.strokeStyle='#d0a050';ctx.lineWidth=1;
+  ctx.beginPath();ctx.roundRect(4,-7,16,14,2);ctx.fill();ctx.stroke();
+  ctx.strokeStyle='rgba(255,220,160,0.5)';ctx.lineWidth=0.8;
+  for(let i=0;i<3;i++)ctx.strokeRect(6+i*4,-5,3,4);
+  ctx.strokeStyle='#d0a050';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(12,-7);ctx.lineTo(12,-13);ctx.stroke();
+  ctx.beginPath();ctx.arc(12,-14,1.5,0,Math.PI*2);ctx.fillStyle='#f0c070';ctx.fill();
+
+  // Funnel
+  ctx.fillStyle='rgba(180,100,40,0.6)';ctx.strokeStyle='#c08050';ctx.lineWidth=1;
+  ctx.fillRect(-6,-6,6,5);ctx.strokeRect(-6,-6,6,5);
+  ctx.fillStyle='#b0a060';ctx.fillRect(-6,-4,6,1.5);
+
+  // Engine casing
+  ctx.fillStyle='rgba(200,140,60,0.5)';ctx.strokeStyle='rgba(180,120,50,0.5)';ctx.lineWidth=0.8;
+  ctx.fillRect(-16,-5,9,10);ctx.strokeRect(-16,-5,9,10);
+
+  // Towing bits
+  ctx.strokeStyle='rgba(180,120,50,0.4)';ctx.lineWidth=0.6;
+  ctx.beginPath();ctx.arc(-22,-3,2,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();ctx.arc(-22,3,2,0,Math.PI*2);ctx.stroke();
+  ctx.strokeStyle='rgba(180,120,50,0.5)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(-hL+1,-hB+4);ctx.lineTo(-hL+1,hB-4);ctx.stroke();
+
+  // Fenders
+  ctx.fillStyle='rgba(140,80,30,0.5)';
+  for(let i=0;i<3;i++){const fx=-10+i*12;
+    ctx.beginPath();ctx.ellipse(fx,-hB+1,3,1.5,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.ellipse(fx,hB-1,3,1.5,0,0,Math.PI*2);ctx.fill();}
+
+  ctx.restore();
+}
+
+/* ===== MOORING ROPES ===== */
+function drawMooringRopes(tugPx,tugPy,tugAngle,bargePx,bargePy,ropeLen,ropeVis){
+  if(!ropeVis||ropeLen<5)return;
+  const t=Date.now()*0.002;
+  const tugRad=tugAngle*Math.PI/180;
+  const cosT=Math.cos(tugRad),sinT=Math.sin(tugRad);
+
+  // Tug bow bit positions (port & stbd) — tug faces barge
+  const bowOff=30;
+  const tspx=tugPx+cosT*bowOff-sinT*8;
+  const tspy=tugPy+sinT*bowOff+cosT*8;
+  const tssx=tugPx+cosT*bowOff+sinT*8;
+  const tssy=tugPy+sinT*bowOff-cosT*8;
+
+  // Barge bow bollard positions (port & stbd)
+  const bargeHalfL=110;
+  const bbpx=bargePx+bargeHalfL;
+  const bbpy=bargePy+22;
+  const bbsx=bargePx+bargeHalfL;
+  const bbsy=bargePy-22;
+
+  // Draw ropes with catenary sag
+  [
+    {sx:tspx,sy:tspy,ex:bbpx,ey:bbpy,c:'#d0a040'},// port rope
+    {sx:tssx,sy:tssy,ex:bbsx,ey:bbsy,c:'#d0a040'} // stbd rope
+  ].forEach(r=>{
+    ctx.save();
+    ctx.strokeStyle=r.c;ctx.lineWidth=2;ctx.globalAlpha=0.7;
+    ctx.setLineDash([6,4]);
+    const mx=(r.sx+r.ex)/2,my=(r.sy+r.ey)/2;
+    const sag=Math.min(ropeLen*0.3,20)+Math.sin(t)*3;
+    ctx.beginPath();ctx.moveTo(r.sx,r.sy);
+    ctx.quadraticCurveTo(mx,my+sag,r.ex,r.ey);
+    ctx.stroke();ctx.setLineDash([]);
+    ctx.restore();
+  });
+
+  // Rope length label
+  if(ropeLen>10){
+    const lx=(tugPx+bargePx)/2+bargeHalfL/2;
+    const ly=(tugPy+bargePy)/2+35;
+    ctx.save();ctx.font='10px JetBrains Mono,monospace';ctx.textAlign='center';
+    ctx.fillStyle='#d0a040';ctx.globalAlpha=0.6;
+    ctx.fillText('로프 ~'+Math.round(ropeLen)+'m',lx,ly);
+    ctx.restore();
+  }
+}
+
+/* ===== PROPELLER WASH ===== */
+// Nozzle direction formulas from ASD Tug reference:
+// Port nozzle: (270 - lv - st) % 360  (lv: AH=+, AS=-)
+// Stbd nozzle: (90 + lv - st) % 360
+// Gauge: 0=fwd, 90=stbd, 180=aft, 270=port
+function getPortNozzle(lv,st){return((270-lv-st)%360+360)%360;}
+function getStbdNozzle(lv,st){return((90+lv-st)%360+360)%360;}
+
+function drawPropWash(px,py,angle,cur){
+  const isAP=cur.P.startsWith('AS'),isAS=cur.S.startsWith('AS');
+  const pN=parseInt(cur.P.replace(/[A-Z\s]/g,''))||0;
+  const sN=parseInt(cur.S.replace(/[A-Z\s]/g,''))||0;
+  if(pN===0&&sN===0)return;
+
+  const rad=angle*Math.PI/180;
+  const D=Math.PI/180;
+  const cA=Math.cos(rad),sA=Math.sin(rad);
+  const sternX=-30,portY=-7,stbdY=7;
+  const ppx=px+cA*sternX-sA*portY;
+  const ppy=py+sA*sternX+cA*portY;
+  const spx=px+cA*sternX-sA*stbdY;
+  const spy=py+sA*sternX+cA*stbdY;
+  const t=Date.now()*0.003;
+
+  // Convert to lever value: AH=positive, AS=negative
+  const pLv=isAP?-pN:pN;
+  const sLv=isAS?-sN:sN;
+  const st=0; // steering always 0 in this sim
+
+  // RPM factor: scale wash length by RPM (400=0.5, 500=0.7, 600=1.0)
+  const rpmFactor=Math.max(0.3, (cur.RPM-200)/400);
+
+  if(pN>0){
+    const nozGauge=getPortNozzle(pLv,st);
+    const washAngle=rad+nozGauge*D;
+    drawThrustStream(ppx,ppy,washAngle,pN/90*rpmFactor,t);
+    // PORT label on port side
+    ctx.save();ctx.globalAlpha=0.5;ctx.font='bold 9px JetBrains Mono,monospace';
+    ctx.fillStyle='#d06060';ctx.textAlign='center';
+    ctx.fillText('좌현',ppx+sA*16,ppy-cA*16);ctx.restore();
+  }
+  if(sN>0){
+    const nozGauge=getStbdNozzle(sLv,st);
+    const washAngle=rad+nozGauge*D;
+    drawThrustStream(spx,spy,washAngle,sN/90*rpmFactor,t+1.5);
+    // STBD label on stbd side
+    ctx.save();ctx.globalAlpha=0.5;ctx.font='bold 9px JetBrains Mono,monospace';
+    ctx.fillStyle='#30b060';ctx.textAlign='center';
+    ctx.fillText('우현',spx-sA*16,spy+cA*16);ctx.restore();
+  }
+}
+
+function drawThrustStream(ox,oy,angle,intensity,tOff){
+  ctx.save();
+  const cW=Math.cos(angle),sW=Math.sin(angle);
+  const maxLen=35+intensity*90;
+  const count=Math.floor(18+intensity*32);
+
+  // Core thrust jet — STRAIGHT line spray
+  for(let i=0;i<count;i++){
+    const prog=i/count;
+    const dist=prog*maxLen;
+    const wx=ox+cW*dist;
+    const wy=oy+sW*dist;
+    const alpha=(1-prog*0.55)*0.65*intensity;
+    const r=2.8+(1-prog)*2.2;
+    ctx.globalAlpha=alpha;ctx.fillStyle='#30d0ff';
+    ctx.beginPath();ctx.arc(wx,wy,r,0,Math.PI*2);ctx.fill();
+  }
+
+  // Narrow side lines — straight parallel offset
+  for(let s=-1;s<=1;s+=2){
+    for(let i=0;i<count*0.5;i++){
+      const prog=i/(count*0.5);
+      const dist=prog*maxLen*0.85;
+      const offset=(1.5+intensity*3)*s;
+      const wx=ox+cW*dist-sW*offset;
+      const wy=oy+sW*dist+cW*offset;
+      ctx.globalAlpha=(1-prog)*0.2*intensity;ctx.fillStyle='#60e8ff';
+      ctx.beginPath();ctx.arc(wx,wy,1,0,Math.PI*2);ctx.fill();
+    }
+  }
+
+  // Prop disc glow
+  ctx.globalAlpha=0.55*intensity;
+  const grd=ctx.createRadialGradient(ox,oy,0,ox,oy,5+intensity*4);
+  grd.addColorStop(0,'rgba(160,255,255,0.6)');grd.addColorStop(1,'rgba(60,200,255,0)');
+  ctx.fillStyle=grd;ctx.beginPath();ctx.arc(ox,oy,5+intensity*4,0,Math.PI*2);ctx.fill();
+
+  // Direction guide line with arrow
+  ctx.globalAlpha=0.4*intensity;ctx.strokeStyle='#50e0ff';ctx.lineWidth=1.5;
+  ctx.setLineDash([6,5]);
+  ctx.beginPath();ctx.moveTo(ox,oy);ctx.lineTo(ox+cW*maxLen*0.9,oy+sW*maxLen*0.9);ctx.stroke();
+  ctx.setLineDash([]);
+  const ax=ox+cW*maxLen*0.9,ay=oy+sW*maxLen*0.9;
+  ctx.fillStyle='#50e0ff';ctx.globalAlpha=0.35*intensity;
+  ctx.beginPath();ctx.moveTo(ax,ay);
+  ctx.lineTo(ax-cW*6+sW*4,ay-sW*6-cW*4);
+  ctx.lineTo(ax-cW*6-sW*4,ay-sW*6+cW*4);
+  ctx.closePath();ctx.fill();
+
+  ctx.restore();
+}
+
+/* ===== INFO CARD ===== */
+function drawTugInfoCard(px,py,cur){
+  const cardW=120,cardH=52,pad=6,lineH=12;
+  const cardX=px-cardW/2,cardY=py-65-cardH;
+  const cx=Math.max(4,Math.min(canvas.width-cardW-4,cardX));
+  const cy=Math.max(4,Math.min(canvas.height-cardH-4,cardY));
+  ctx.save();ctx.globalAlpha=0.88;ctx.fillStyle='#060e18';ctx.strokeStyle='#6a4a2a';ctx.lineWidth=1;
+  ctx.beginPath();ctx.roundRect(cx,cy,cardW,cardH,5);ctx.fill();ctx.stroke();ctx.globalAlpha=1;
+  ctx.strokeStyle='rgba(200,140,60,0.3)';ctx.lineWidth=1;ctx.setLineDash([3,3]);
+  ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(cx+cardW/2,cy+cardH);ctx.stroke();ctx.setLineDash([]);
+  const pC=cur.P.startsWith('AS')?'#e86060':'#3ee8a0';
+  const sC=cur.S.startsWith('AS')?'#e86060':'#3ee8a0';
+  const tx=cx+pad;let ty=cy+pad+9;
+  ctx.font='bold 10px JetBrains Mono,monospace';ctx.textAlign='left';
+  ctx.fillStyle='#6a8a9a';ctx.fillText('P:',tx,ty);ctx.fillStyle=pC;ctx.fillText(cur.P,tx+14,ty);
+  ctx.fillStyle='#6a8a9a';ctx.fillText('S:',tx+58,ty);ctx.fillStyle=sC;ctx.fillText(cur.S,tx+70,ty);
+  ty+=lineH+2;
+  ctx.fillStyle='#6a8a9a';ctx.fillText('H:',tx,ty);ctx.fillStyle='#e8c840';ctx.fillText('0°',tx+14,ty);
+  ctx.fillStyle='#6a8a9a';ctx.fillText('RPM:',tx+40,ty);ctx.fillStyle='#e8c840';ctx.fillText(''+cur.RPM,tx+68,ty);
+  ty+=lineH+2;
+  const spC=cur.speed>4?'#e86060':cur.speed>2?'#e8a050':'#3ee8a0';
+  ctx.fillStyle='#6a8a9a';ctx.fillText('속력:',tx,ty);ctx.fillStyle=spC;ctx.fillText(cur.speed.toFixed(1)+' 노트',tx+32,ty);
+  ctx.restore();
+}
+
+/* ===== PATH MARKERS ===== */
+function drawPhaseMarkers(phases,w,h,ci){
+  phases.forEach((p,i)=>{
+    const px=p.tugX*w,py=p.tugY*h,a=i===ci;
+    ctx.beginPath();ctx.arc(px,py,a?8:5,0,Math.PI*2);
+    ctx.fillStyle=a?'rgba(224,160,64,0.2)':'rgba(224,160,64,0.06)';ctx.fill();
+    ctx.strokeStyle=a?'#e0a040':'#4a3a1a';ctx.lineWidth=1;ctx.stroke();
+    ctx.font='bold 10px Inter,sans-serif';ctx.fillStyle=a?'#ffc060':'#6a5a3a';ctx.textAlign='center';
+    ctx.fillText(p.label,px,py-20);
+  });
+}
+
+/* ===== MAIN DRAW ===== */
+function draw(){
+  const w=canvas.width,h=canvas.height,sc=scenarios[selected],cur=getInterpolated();
+  drawWater(w,h);
+  drawDirectionArrow(w,h,cur.speed);
+
+  // Wake trail
+  if(wakeTrail.length>1){
+    ctx.save();
+    for(let i=1;i<wakeTrail.length;i++){
+      ctx.globalAlpha=(i/wakeTrail.length)*0.35;ctx.strokeStyle='#e8a040';
+      ctx.lineWidth=1+(i/wakeTrail.length)*1.5;
+      ctx.beginPath();ctx.moveTo(wakeTrail[i-1].x,wakeTrail[i-1].y);
+      ctx.lineTo(wakeTrail[i].x,wakeTrail[i].y);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const tx=cur.tugX*w,ty=cur.tugY*h;
+  if(wakeTrail.length===0||Math.hypot(tx-wakeTrail[wakeTrail.length-1].x,ty-wakeTrail[wakeTrail.length-1].y)>2){
+    wakeTrail.push({x:tx,y:ty});if(wakeTrail.length>MAX_TRAIL)wakeTrail.shift();
+  }
+
+  const bx=cur.bargeX*w,by=cur.bargeY*h;
+  drawPhaseMarkers(sc.phases,w,h,cur.phaseIdx);
+  drawBarge(bx,by);
+  drawMooringRopes(tx,ty,cur.tugAngle,bx,by,cur.ropeLen,cur.ropeVis);
+  drawTugboat(tx,ty,cur.tugAngle);
+  drawPropWash(tx,ty,cur.tugAngle,cur);
+  drawTugInfoCard(tx,ty,cur);
+
+  // Speed vector — travel direction is always RIGHT
+  if(cur.speed>0.3){
+    ctx.save();ctx.globalAlpha=0.3;ctx.strokeStyle='#e06040';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(tx+cur.speed*6,ty);ctx.stroke();ctx.restore();
+  }
+
+  // Legend
+  ctx.save();ctx.fillStyle='rgba(6,14,24,0.88)';ctx.strokeStyle='#2a2010';ctx.lineWidth=1;
+  ctx.beginPath();ctx.roundRect(10,h-66,170,58,6);ctx.fill();ctx.stroke();
+  ctx.fillStyle='rgba(230,160,80,0.8)';ctx.strokeStyle='#c08040';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(18,h-52);ctx.lineTo(28,h-52);ctx.quadraticCurveTo(32,h-48,28,h-44);ctx.lineTo(18,h-44);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#8ab0c0';ctx.font='10px Inter,sans-serif';ctx.textAlign='left';
+  ctx.fillText('예인선 (후진)',34,h-45);
+  ctx.fillStyle='rgba(120,125,130,0.7)';ctx.strokeStyle='#8a90a0';ctx.lineWidth=1;
+  ctx.fillRect(18,h-38,14,6);ctx.strokeRect(18,h-38,14,6);
+  ctx.fillStyle='#8ab0c0';ctx.fillText('부선 (피예인)',34,h-31);
+  ctx.strokeStyle='#d0a040';ctx.lineWidth=1.5;ctx.setLineDash([4,3]);
+  ctx.beginPath();ctx.moveTo(18,h-20);ctx.lineTo(32,h-20);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='#8ab0c0';ctx.fillText('계류 로프',34,h-17);
+  ctx.restore();
+
+  // Warning flash
+  ctx.save();ctx.globalAlpha=0.6+Math.sin(Date.now()*0.003)*0.3;
+  ctx.fillStyle='#e06040';ctx.font='bold 12px Inter,sans-serif';ctx.textAlign='left';
+  ctx.fillText('⚠ 파고가 높은 해역',12,25);ctx.restore();
+}
+
+/* ===== UI ===== */
+function updateUI(){
+  const cur=getInterpolated();
+  const sEl=document.getElementById('speedVal');
+  sEl.textContent=cur.speed.toFixed(1);
+  sEl.style.color=cur.speed>4?'#e86060':cur.speed>2?'#e8a050':'#3ee8a0';
+  document.getElementById('progressFill').style.width=(progress*100)+'%';
+  document.getElementById('timeLabel').textContent=(progress*DURATION/1000).toFixed(1)+'s / '+(DURATION/1000).toFixed(0)+'s';
+  const track=document.getElementById('progressTrack');
+  track.querySelectorAll('.phase-tick').forEach(el=>el.remove());
+  scenarios[selected].phases.forEach((_,i)=>{const tick=document.createElement('div');tick.className='phase-tick'+(cur.phaseIdx>=i?' passed':'');tick.style.left=(i/scenarios[selected].phases.length*100)+'%';track.appendChild(tick);});
+}
+
+function buildScenarioGrid(){
+  const grid=document.getElementById('scenarioGrid');grid.innerHTML='';
+  scenarios.forEach((sc,i)=>{
+    const btn=document.createElement('button');
+    btn.className='scenario-btn'+(i===selected?' active':'');
+    btn.innerHTML=`<span class="num">${sc.id}</span>${sc.shortTitle}`;
+    btn.onclick=()=>selectScenario(i);grid.appendChild(btn);
+  });
+}
+function selectScenario(idx){
+  selected=idx;resetSim();buildScenarioGrid();
+  const sc=scenarios[selected];
+  document.getElementById('scenarioTitle').textContent=sc.title;
+  document.getElementById('scenarioDesc').textContent=sc.description;
+  const tip=document.getElementById('tipBadge');
+  if(sc.warning){tip.style.display='block';tip.textContent=sc.warning;}
+  else if(sc.tip){tip.style.display='block';tip.style.borderColor='rgba(230,180,75,0.25)';tip.style.color='#e0c060';tip.textContent='💡 '+sc.tip;}
+  else{tip.style.display='none';}
+  draw();updateUI();
+}
+function togglePlay(){
+  if(playing){playing=false;cancelAnimationFrame(animId);}
+  else{if(progress>=0.999)progress=0;playing=true;startTime=Date.now()-progress*DURATION;animate();}
+  updatePlayButton();
+}
+function resetSim(){playing=false;if(animId)cancelAnimationFrame(animId);progress=0;startTime=null;wakeTrail=[];updatePlayButton();draw();updateUI();}
+function updatePlayButton(){const btn=document.getElementById('btnPlay');btn.textContent=playing?'⏸':'▶';btn.className='btn-play'+(playing?' playing':'');}
+function seekProgress(e){const rect=e.currentTarget.getBoundingClientRect();progress=Math.max(0,Math.min(0.999,(e.clientX-rect.left)/rect.width));if(playing)startTime=Date.now()-progress*DURATION;draw();updateUI();}
+function animate(){if(!playing)return;const elapsed=Date.now()-startTime;progress=Math.min(elapsed/DURATION,0.999);draw();updateUI();if(progress>=0.999){playing=false;updatePlayButton();return;}animId=requestAnimationFrame(animate);}
+function init(){buildScenarioGrid();selectScenario(0);}
+init();
+</script>
+</body>
+</html>
